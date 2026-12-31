@@ -664,6 +664,8 @@ function App() {
         <Stage
           shot={s}
           selected={selected}
+          point={iPoint}
+          seek={seek}
           engine={engine}
           select={select}
           change={change}

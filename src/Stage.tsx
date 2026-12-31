@@ -11,15 +11,19 @@ import {
   X,
   PenLine,
   Move3d,
+  ArrowUpDown,
 } from "lucide-react";
 import { Engine, type View } from "./engine";
-import { type Shot, type Actor, type V } from "./model";
+import { HeightTools } from "./HeightTools";
+import { pointTimes, type Shot, type Actor, type V } from "./model";
 
 export function Stage(p: {
   shot: Shot;
   selected: Actor;
   select: (id: string, point?: number) => void;
   change: (a: Actor, merge?: boolean) => void;
+  point?: number;
+  seek?: (t: number) => void;
   time: number;
   engine: MutableRefObject<Engine | null>;
   drawing: boolean;
@@ -35,6 +39,18 @@ export function Stage(p: {
   const [view, setView] = useState<View>("3d"),
     [grid, setGrid] = useState(true),
     [err, setErr] = useState(false);
+  const [heightMode, setHeightMode] = useState(false);
+  const isCamera = p.selected.id === p.shot.camera.id;
+  const canLift =
+    isCamera &&
+    !p.builder &&
+    !p.drawing &&
+    !p.shot.follow &&
+    p.selected.path.length > 1;
+  const lifting = canLift && heightMode && view === "3d";
+  useEffect(() => {
+    if (!canLift) setHeightMode(false);
+  }, [canLift, p.shot.id]);
   const [points, setPoints] = useState<V[]>([]);
   const draft = useRef<V[]>([]);
   function update(v: V[]) {
@@ -84,7 +100,10 @@ export function Stage(p: {
       const item = hit.id
         ? [...q.shot.actors, q.shot.camera].find((a) => a.id === hit.id)
         : q.selected;
-      const start = engine.ground(e);
+      const start = engine.ground(
+        e,
+        hit.point != null ? item?.path[hit.point]?.[1] : 0,
+      );
       if (!item || !start) return;
       e.stopImmediatePropagation();
       el.setPointerCapture(e.pointerId);
@@ -100,7 +119,7 @@ export function Stage(p: {
     }
     function move(e: PointerEvent) {
       if (!pen && !drag) return;
-      const v = engine.ground(e);
+      const v = engine.ground(e, drag?.point != null ? drag.start[1] : 0);
       if (!v) return;
       if (pen) {
         const last = draft.current.at(-1);
@@ -156,6 +175,9 @@ export function Stage(p: {
     eng.controls.enabled = view !== "film" && !p.drawing;
   }, [view, grid, p.drawing]);
   useEffect(() => {
+    if (lifting) p.engine.current?.framePath(current.current.selected.path);
+  }, [lifting, p.shot.id]);
+  useEffect(() => {
     const eng = p.engine.current;
     if (!eng) return;
     let s = p.shot;
@@ -163,7 +185,7 @@ export function Stage(p: {
       const a = { ...p.selected, path: points };
       s =
         a.id === s.camera.id
-          ? { ...s, camera: a }
+          ? { ...s, camera: a, follow: undefined }
           : { ...s, actors: s.actors.map((o) => (o.id === a.id ? a : o)) };
     }
     eng.sync(s, p.selected.id);
@@ -189,13 +211,48 @@ export function Stage(p: {
             key={String(id)}
             disabled={p.drawing}
             className={view === id ? "active" : ""}
-            onClick={() => setView(id as View)}
+            onClick={() => {
+              setHeightMode(false);
+              setView(id as View);
+            }}
           >
             <Icon />
             {String(label)}
           </button>
         ))}
+        {canLift && view !== "film" && (
+          <button
+            className={lifting ? "active" : ""}
+            aria-pressed={lifting}
+            title="Kéo từng điểm lên hoặc xuống"
+            onClick={() => {
+              p.stop();
+              setView("3d");
+              setHeightMode(!lifting);
+            }}
+          >
+            <ArrowUpDown />
+            Độ cao
+          </button>
+        )}
       </div>
+      {lifting && p.engine.current && (
+        <HeightTools
+          engine={p.engine.current}
+          path={p.selected.path}
+          point={p.point ?? 0}
+          select={(i) => {
+            p.select(p.selected.id, i);
+            p.seek?.(pointTimes(p.selected.path)[i] * p.shot.duration);
+          }}
+          edit={(path, i, merge) => {
+            p.select(p.selected.id, i);
+            p.change({ ...p.selected, path }, merge);
+            p.seek?.(pointTimes(path)[i] * p.shot.duration);
+          }}
+          close={() => setHeightMode(false)}
+        />
+      )}
       {view !== "film" && (
         <div className="floating tools">
           <button
@@ -207,7 +264,11 @@ export function Stage(p: {
           </button>
           <button
             title="Đặt lại góc nhìn"
-            onClick={() => p.engine.current?.reset()}
+            onClick={() =>
+              lifting
+                ? p.engine.current?.framePath(p.selected.path)
+                : p.engine.current?.reset()
+            }
           >
             <Expand />
           </button>
@@ -226,7 +287,7 @@ export function Stage(p: {
           </span>
         </button>
       )}
-      {!p.drawing && view !== "film" && (
+      {!p.drawing && !lifting && view !== "film" && (
         <div className="hint">
           <Move3d /> Kéo để di chuyển · Cuộn để thu phóng
         </div>
@@ -249,7 +310,12 @@ export function Stage(p: {
             onClick={() => {
               p.change({ ...p.selected, path: points });
               p.setDrawing(false);
+              p.select(p.selected.id, 0);
               setView("3d");
+              if (isCamera) {
+                p.seek?.(0);
+                setHeightMode(true);
+              }
             }}
           >
             <Check /> Áp dụng

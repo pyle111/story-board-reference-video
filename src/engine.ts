@@ -113,6 +113,22 @@ export class Engine {
     this.controls.enableRotate = this.view !== "top";
     this.controls.update();
   }
+  framePath(path: V[]) {
+    const bounds = new T.Box3().setFromPoints(path.map(vec));
+    const center = bounds.getCenter(new T.Vector3());
+    const radius = bounds.getSize(new T.Vector3()).length() * 0.5;
+    const half = Math.atan(
+      Math.tan(T.MathUtils.degToRad(this.editor.fov / 2)) *
+        Math.min(1, this.editor.aspect),
+    );
+    const distance = Math.max(8, (radius + 1.2) / Math.sin(half));
+    this.controls.maxDistance = Math.max(32, distance * 1.5);
+    this.editor.far = Math.max(150, this.controls.maxDistance + radius + 100);
+    this.editor.updateProjectionMatrix();
+    this.controls.target.copy(center);
+    this.editor.position.set(0.28, 0.38, 1).setLength(distance).add(center);
+    this.controls.update();
+  }
   fit() {
     const { clientWidth: w, clientHeight: h } = this.host;
     if (!w || !h || this.recording) return;

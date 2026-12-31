@@ -8,6 +8,9 @@ import {
   cameraAt,
   preset,
   position,
+  moveHeight,
+  pointTimes,
+  PathCurve,
   continuation,
 } from "../src/model.ts";
 
@@ -85,7 +88,6 @@ test("following behind turns with the subject, while world-relative offset stays
     assert.notEqual(c.id, s.id);
   }
 });
-import { pointTimes } from "../src/model.ts";
 test("timeline marks match arrival at unevenly spaced points, including height", () => {
   const path = [
     [0, 1, 2],
@@ -101,4 +103,60 @@ test("timeline marks match arrival at unevenly spaced points, including height",
         .toArray()
         .every((v, j) => Math.abs(v - path[i][j]) < 0.005),
     );
+});
+
+test("lifting one camera waypoint preserves the horizontal curve and the other heights", () => {
+  const path = [
+    [-3, 1, 1],
+    [1, 1, -2],
+    [2, 1, 4],
+    [5, 1, 6],
+  ];
+  const edited = moveHeight(path, 1, 5, false);
+  assert.deepEqual(edited, [path[0], [1, 5, -2], path[2], path[3]]);
+  assert.equal(path[1][1], 1);
+  const before = new PathCurve(path),
+    after = new PathCurve(edited);
+  for (let i = 0; i <= 150; i++) {
+    const a = before.getPoint(i / 150),
+      b = after.getPoint(i / 150);
+    assert.equal(a.x, b.x);
+    assert.equal(a.z, b.z);
+    assert.ok(b.y >= 1 && b.y <= 5);
+    if (i >= 100) assert.equal(b.y, 1);
+  }
+  pointTimes(edited).forEach((t, i) => {
+    const actual = position(edited, t).toArray();
+    assert.ok(
+      actual.every((value, j) => Math.abs(value - edited[i][j]) < 1e-6),
+    );
+  });
+});
+
+test("raising and lowering the entire path respects limits without flattening slopes", () => {
+  const path = [
+    [1, 2, 3],
+    [3, 5, 4],
+    [8, 1, 5],
+  ];
+  const heights = (y) => moveHeight(path, 0, y, true).map((p) => p[1]);
+  assert.deepEqual(heights(3), [3, 6, 2]);
+  assert.deepEqual(heights(-1), [1, 4, 0]);
+  assert.deepEqual(heights(100), [97, 100, 96]);
+  assert.deepEqual(moveHeight(path, 1, -1, false)[1], [3, 0, 4]);
+});
+
+test("a vertical camera movement stays directly above its starting point", () => {
+  const curve = new PathCurve([
+    [0, 0, 0],
+    [2, 1, 4],
+    [2, 6, 4],
+    [8, 6, 0],
+  ]);
+  for (let i = 50; i <= 100; i++) {
+    const p = curve.getPoint(i / 150);
+    assert.equal(p.x, 2);
+    assert.equal(p.z, 4);
+    assert.ok(p.y >= 1 && p.y <= 6);
+  }
 });

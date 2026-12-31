@@ -17,6 +17,8 @@ Mở địa chỉ local do Vite hiển thị. Dùng localhost hoặc HTTPS để
 1. Mở dự án mẫu Quảng trường. Kéo nền để xoay góc quan sát, dùng con lăn để thu phóng. Chọn đối tượng trong danh sách hoặc trên sân khấu. Kéo vật thể để dịch cả đường đi.
 2. Chọn **Vẽ đường đi** rồi chấm điểm hoặc kéo trên mặt bằng. Áp dụng khi có ít nhất hai điểm. Dùng các mũi tên cạnh vị trí để chọn điểm, chỉnh X, Y (cao độ) và Z.
 3. Trong **Camera**, chọn mục tiêu rồi chọn mẫu chuyển động hoặc vẽ đường máy. Có thể đặt thêm mục tiêu thứ hai, thời điểm chuyển và FOV. Chuyển hướng kéo dài một giây quanh mốc đã chọn.
+   - Sau **Vẽ đường máy → Áp dụng**, kéo nút ↕ trên từng điểm để đổi độ cao. Với đường đã có, chọn **Camera → Phối cảnh → Độ cao**. Dùng nút −/+ để chỉnh từng 0,1 m hoặc bật **Nâng hạ cả đường** để giữ độ chênh giữa các điểm. Nhấn **Xong** để trở lại chỉnh vị trí trên mặt phẳng ngang.
+   - Mỗi điểm giữ nguyên X và Z. Thời lượng shot giữ nguyên, nhưng thời điểm qua từng điểm có thể thay đổi theo chiều dài đường máy 3D.
 4. Nhấn Space để phát hoặc dừng, kéo vạch trên timeline để tua. Bấm cửa sổ xem trước để xem khung 16:9. Mỗi lần xuất chỉ lấy shot đang chọn.
 5. Dùng **Thêm shot** để tiếp nối, nhân bản hoặc mở cảnh trống. Nút ba chấm của từng shot cho đổi tên, sắp xếp và xóa. Ctrl/Cmd+Z hoàn tác, thêm Shift để làm lại.
 6. Dự án tự lưu trong localStorage của trình duyệt. Nhấn tên dự án ở thanh trên để tải hoặc mở JSON kèm mẫu ghép. Tải xuống trước khi đổi máy, đổi tên miền hoặc xóa dữ liệu duyệt web.

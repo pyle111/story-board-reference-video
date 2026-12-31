@@ -125,6 +125,60 @@ export function initial(): Project {
   return { version: 1, name: "Quảng trường", shots: [a, b, c], assets: [] };
 }
 export const vec = (v: V) => new Vector3(...v);
+// Compute horizontal tangents in the ground plane only. Vertical edits must
+// not move an existing turn sideways or overshoot a chosen height.
+export class PathCurve extends CatmullRomCurve3 {
+  private heights: number[];
+  constructor(path: V[]) {
+    super(path.map(([x, , z]) => new Vector3(x, 0, z)));
+    this.heights = path.map((p) => p[1]);
+    const segments = path.length - 1;
+    this.arcLengthDivisions =
+      segments * Math.max(24, Math.ceil(200 / segments));
+  }
+  private slope(i: number) {
+    const h = this.heights;
+    if (i === 0) return h[1] - h[0];
+    if (i === h.length - 1) return h[i] - h[i - 1];
+    const a = h[i] - h[i - 1],
+      b = h[i + 1] - h[i];
+    return a * b > 0 ? (2 * a * b) / (a + b) : 0;
+  }
+  override getPoint(t: number, out = new Vector3()) {
+    const n = this.heights.length - 1,
+      k = t * n,
+      i = Math.min(n - 1, Math.floor(k)),
+      f = k - i;
+    const a = this.points[i],
+      b = this.points[i + 1];
+    if (a.equals(b)) out.copy(a);
+    else super.getPoint(t, out);
+    const y = this.heights[i],
+      delta = this.heights[i + 1] - y;
+    out.y =
+      y +
+      f * f * (3 - 2 * f) * delta +
+      f * (1 - f) * ((1 - f) * this.slope(i) - f * this.slope(i + 1));
+    return out;
+  }
+}
+
+export function moveHeight(
+  path: V[],
+  index: number,
+  metres: number,
+  all: boolean,
+): V[] {
+  const heights = all ? path.map((p) => p[1]) : [path[index][1]];
+  const delta = Math.min(
+    100 - Math.max(...heights),
+    Math.max(-Math.min(...heights), metres - path[index][1]),
+  );
+  return path.map((p, i) =>
+    all || index === i ? [p[0], p[1] + delta, p[2]] : p,
+  );
+}
+
 const curves = new WeakMap<V[], LineCurve3 | CatmullRomCurve3>();
 export function position(path: V[], progress: number) {
   if (path.length === 1) return vec(path[0]);
@@ -133,7 +187,7 @@ export function position(path: V[], progress: number) {
       path,
       path.length === 2
         ? new LineCurve3(vec(path[0]), vec(path[1]))
-        : new CatmullRomCurve3(path.map(vec)),
+        : new PathCurve(path),
     );
   return curves.get(path)!.getPointAt(Math.max(0, Math.min(1, progress)));
 }

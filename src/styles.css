@@ -294,7 +294,7 @@ hr {
   border-top: 1px solid var(--line);
   margin: 16px -16px;
 }
-input:not([type="range"], [type="color"]),
+input:not([type="range"], [type="color"], [type="checkbox"]),
 select,
 .rename,
 .num {
@@ -914,4 +914,145 @@ p {
   .timer {
     font-size: 12px;
   }
+}
+
+.elevation {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.anchor {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.stem {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-left: 1px dashed #1865d7a6;
+  transform-origin: top left;
+}
+.stem:after {
+  content: "";
+  position: absolute;
+  bottom: -2px;
+  left: -4px;
+  width: 7px;
+  height: 4px;
+  border: 1px solid #1865d7;
+  background: #eff5ff;
+  border-radius: 50%;
+}
+.anchor .lift {
+  pointer-events: auto;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #2466e9;
+  color: white;
+  border: 2px solid white;
+  box-shadow: 0 1px 5px #153b7859;
+  touch-action: none;
+  cursor: ns-resize;
+}
+.anchor .lift svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.3;
+}
+.anchor.current,
+.anchor:hover {
+  z-index: 1;
+}
+.current .lift,
+.anchor .lift:hover:not(:disabled) {
+  width: 26px;
+  height: 26px;
+  background: #0d8668;
+  color: white;
+}
+.current .stem {
+  border-left: 1.5px dashed #0d8668;
+}
+.anchor output {
+  position: absolute;
+  left: 16px;
+  top: -13px;
+  border-radius: 6px;
+  padding: 5px 8px;
+  box-shadow: 0 1px 5px #092d4222;
+  background: #096f5a;
+  color: white;
+  white-space: nowrap;
+  font-weight: 620;
+  font-size: 12px;
+}
+.anchor.right output {
+  left: auto;
+  right: 16px;
+}
+.height-panel {
+  position: absolute;
+  bottom: 14px;
+  left: 14px;
+  padding: 11px 12px 9px;
+  border: 1px solid var(--line);
+  background: #fffffff7;
+  box-shadow: 0 3px 12px #0d223322;
+  border-radius: 10px;
+  font-size: 12px;
+}
+.height-panel > div,
+.height-panel .together {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 560;
+}
+.height-panel > div:first-child {
+  margin-bottom: 9px;
+}
+.height-panel span {
+  color: var(--dim);
+  margin-left: auto;
+  font-weight: 450;
+}
+.height-panel b {
+  min-width: 52px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.height-panel button {
+  padding: 6px;
+  background: var(--pale);
+  color: var(--blue);
+}
+.height-panel .primary {
+  background: var(--blue);
+  color: white;
+  padding: 6px 9px;
+  margin-left: 5px;
+}
+.height-panel .together {
+  margin: 9px 0 1px;
+  justify-content: flex-start;
+  cursor: pointer;
+}
+.height-panel input {
+  accent-color: var(--blue);
+  margin: 0;
+}
+.stage:has(.height-panel) .monitor {
+  width: min(28%, 185px);
+}
+.stage:has(.height-panel) .elevation {
+  z-index: 1;
+}
+.stage:has(.height-panel) .floating,
+.height-panel {
+  z-index: 2;
 }
