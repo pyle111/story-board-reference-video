@@ -14,6 +14,7 @@ export type Actor = {
   name: string;
   color: string;
   path: V[];
+  midHeight?: number;
   scale: number;
   yaw: number;
   hidden?: boolean;
@@ -129,12 +130,21 @@ export const vec = (v: V) => new Vector3(...v);
 // not move an existing turn sideways or overshoot a chosen height.
 export class PathCurve extends CatmullRomCurve3 {
   private heights: number[];
-  constructor(path: V[]) {
+  private ground?: number[];
+  private middle?: number;
+  constructor(path: V[], middle?: number) {
     super(path.map(([x, , z]) => new Vector3(x, 0, z)));
-    this.heights = path.map((p) => p[1]);
+    this.heights = path.map((p) => (middle == null ? p[1] : 0));
     const segments = path.length - 1;
     this.arcLengthDivisions =
       segments * Math.max(24, Math.ceil(200 / segments));
+    if (middle != null) {
+      // Measure the unchanged XZ trace before applying any altitude.
+      this.ground = this.getLengths();
+      this.needsUpdate = true;
+      this.heights = path.map((p) => p[1]);
+      this.middle = middle;
+    }
   }
   private slope(i: number) {
     const h = this.heights;
@@ -151,8 +161,16 @@ export class PathCurve extends CatmullRomCurve3 {
       f = k - i;
     const a = this.points[i],
       b = this.points[i + 1];
-    if (a.equals(b)) out.copy(a);
+    if (n === 1) out.lerpVectors(a, b, t);
+    else if (a.equals(b)) out.copy(a);
     else super.getPoint(t, out);
+    if (this.ground && this.middle != null) {
+      const u = distanceAt(this.ground, t);
+      const end = this.heights[u < 0.5 ? 0 : n];
+      // Ease up and down with zero slope at start, midpoint and finish.
+      out.y = end + (this.middle - end) * Math.sin(Math.PI * u) ** 2;
+      return out;
+    }
     const y = this.heights[i],
       delta = this.heights[i + 1] - y;
     out.y =
@@ -179,17 +197,71 @@ export function moveHeight(
   );
 }
 
-const curves = new WeakMap<V[], LineCurve3 | CatmullRomCurve3>();
-export function position(path: V[], progress: number) {
+// Fraction of the route at spline parameter t, interpolating between samples.
+function distanceAt(lengths: number[], t: number) {
+  const total = lengths.at(-1)!;
+  if (!total) return t;
+  const k = t * (lengths.length - 1),
+    lo = Math.floor(k),
+    hi = Math.ceil(k);
+  return (lengths[lo] + (lengths[hi] - lengths[lo]) * (k - lo)) / total;
+}
+
+const curves = new WeakMap<
+  V[],
+  { middle?: number; curve: PathCurve | LineCurve3 }
+>();
+export function pathCurve(path: V[], middle?: number) {
+  const entry = curves.get(path);
+  if (entry && entry.middle === middle) return entry.curve;
+  const curve =
+    path.length === 2 && middle == null
+      ? new LineCurve3(vec(path[0]), vec(path[1]))
+      : new PathCurve(path, middle);
+  curves.set(path, { middle, curve });
+  return curve;
+}
+export function position(path: V[], progress: number, middle?: number) {
   if (path.length === 1) return vec(path[0]);
-  if (!curves.has(path))
-    curves.set(
-      path,
-      path.length === 2
-        ? new LineCurve3(vec(path[0]), vec(path[1]))
-        : new PathCurve(path),
-    );
-  return curves.get(path)!.getPointAt(Math.max(0, Math.min(1, progress)));
+  return pathCurve(path, middle).getPointAt(Math.max(0, Math.min(1, progress)));
+}
+
+// Store the waypoint heights as well, so switching to explicit point editing
+// or opening a project in a previous version retains the sampled profile.
+export function arch(camera: Actor, midHeight: number): Actor {
+  const curve = pathCurve(camera.path, midHeight);
+  const path = camera.path.map(([x, , z], i): V => [
+    x,
+    curve.getPoint(i / (camera.path.length - 1)).y,
+    z,
+  ]);
+  curves.set(path, { middle: midHeight, curve });
+  return { ...camera, path, midHeight };
+}
+export function middleOf(camera: Actor) {
+  const ground = pathCurve(camera.path.map(([x, , z]): V => [x, 0, z]));
+  const t = ground.getLength() ? ground.getUtoTmapping(0.5, 0) : 0.5;
+  const curve = pathCurve(camera.path, camera.midHeight);
+  return {
+    value: curve.getPoint(t).toArray() as V,
+    time: distanceAt(curve.getLengths(), t),
+    index: Math.round(t * (camera.path.length - 1)),
+  };
+}
+export function setWaypoint(actor: Actor, index: number, value: V) {
+  const path = actor.path.map((p, i) => (i === index ? value : p));
+  if (actor.midHeight == null) return { ...actor, path };
+  if (index > 0 && index < path.length - 1 && value[1] !== actor.path[index][1])
+    return { ...actor, path, midHeight: undefined };
+  return arch({ ...actor, path }, actor.midHeight);
+}
+
+// Keep a freehand stroke editable without covering every sample with a marker.
+export function guideIndices(count: number) {
+  const last = Math.min(count - 1, 4);
+  return Array.from({ length: last + 1 }, (_, i) =>
+    Math.round((i * (count - 1)) / (last || 1)),
+  );
 }
 export function aim(s: Shot, u: number) {
   function target(id: string) {
@@ -211,6 +283,7 @@ export function aim(s: Shot, u: number) {
 export function continuation(previous: Shot): Shot {
   const s = structuredClone(previous);
   s.camera.path = [cameraAt(previous, 1).toArray()];
+  delete s.camera.midHeight;
   for (const a of s.actors) {
     if (a.path.length > 1) {
       const v = position(a.path, 1).sub(position(a.path, 0.999));
@@ -262,6 +335,8 @@ export function parseProject(raw: string): Project {
           (a) =>
             a.path.length &&
             a.path.every(v) &&
+            (a.midHeight === undefined ||
+              (a.path.length > 1 && Number.isFinite(a.midHeight))) &&
             Number.isFinite(a.scale) &&
             Number.isFinite(a.yaw) &&
             typeof a.name === "string" &&
@@ -274,7 +349,7 @@ export function parseProject(raw: string): Project {
   return p;
 }
 export function cameraAt(s: Shot, u: number) {
-  const pos = position(s.camera.path, u);
+  const pos = position(s.camera.path, u, s.camera.midHeight);
   const a = s.actors.find((o) => o.id === s.target);
   if (!a || !s.follow) return pos;
   const now = position(a.path, u),
@@ -314,30 +389,21 @@ export function preset(s: Shot, mode: string): Partial<Shot> {
       ),
     );
   return {
-    camera: { ...s.camera, path },
+    camera: { ...s.camera, path, midHeight: undefined },
     follow: mode === "side" || mode === "behind" ? mode : undefined,
   };
 }
 
 // Convert spline control points to the clock used by getPointAt (arc length).
-const marks = new WeakMap<V[], number[]>();
-export function pointTimes(path: V[]) {
+const marks = new WeakMap<LineCurve3 | PathCurve, number[]>();
+export function pointTimes(path: V[], middle?: number) {
   if (path.length === 1) return [0];
   if (path.length === 2) return [0, 1];
-  const cached = marks.get(path);
+  const c = pathCurve(path, middle);
+  const cached = marks.get(c);
   if (cached) return cached;
-  position(path, 0);
-  const c = curves.get(path)!;
   const lengths = c.getLengths();
-  const total = lengths.at(-1)!;
-  const times = path.map((_, i) => {
-    const k = (i * (lengths.length - 1)) / (path.length - 1),
-      lo = Math.floor(k),
-      hi = Math.ceil(k);
-    return total
-      ? (lengths[lo] + (lengths[hi] - lengths[lo]) * (k - lo)) / total
-      : 0;
-  });
-  marks.set(path, times);
+  const times = path.map((_, i) => distanceAt(lengths, i / (path.length - 1)));
+  marks.set(c, times);
   return times;
 }

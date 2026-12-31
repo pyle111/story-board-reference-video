@@ -52,6 +52,8 @@ import {
   preset,
   parseProject,
   pointTimes,
+  guideIndices,
+  setWaypoint,
 } from "./model";
 import { Stage } from "./Stage";
 import { Engine } from "./engine";
@@ -570,12 +572,7 @@ function App() {
           </label>
           <XYZ
             value={selected.path[iPoint]}
-            change={(v) =>
-              change({
-                ...selected,
-                path: selected.path.map((p, i) => (i === iPoint ? v : p)),
-              })
-            }
+            change={(v) => change(setWaypoint(selected, iPoint, v))}
           />
           {!cam && (
             <>
@@ -618,7 +615,11 @@ function App() {
               <button
                 title="Xóa đường đi"
                 onClick={() =>
-                  change({ ...selected, path: [selected.path[0]] })
+                  change({
+                    ...selected,
+                    path: [selected.path[0]],
+                    midHeight: undefined,
+                  })
                 }
               >
                 <Trash2 />
@@ -634,7 +635,12 @@ function App() {
               className="border wide"
               onClick={() => {
                 const v = engine.current?.editor.position.toArray() as V;
-                if (v) change({ ...selected, path: [...selected.path, v] });
+                if (v)
+                  change({
+                    ...selected,
+                    path: [...selected.path, v],
+                    midHeight: undefined,
+                  });
               }}
             >
               <Plus />
@@ -800,17 +806,22 @@ function App() {
                     className="lane"
                     style={{ color: a.kind === "camera" ? "#8065d8" : a.color }}
                   >
-                    {pointTimes(a.path).map((t, i) => (
-                      <button
-                        key={i}
-                        title={a.name + " • " + clock(t * s.duration)}
-                        onClick={() => {
-                          select(a.id, i);
-                          seek(t * s.duration);
-                        }}
-                        style={{ left: 100 * t + "%" }}
-                      />
-                    ))}
+                    {pointTimes(a.path, a.midHeight).map((t, i) =>
+                      a === s.camera &&
+                      a.path.length > 10 &&
+                      !guideIndices(a.path.length).includes(i) &&
+                      !(cam && iPoint === i) ? null : (
+                        <button
+                          key={i}
+                          title={a.name + " • " + clock(t * s.duration)}
+                          onClick={() => {
+                            select(a.id, i);
+                            seek(t * s.duration);
+                          }}
+                          style={{ left: 100 * t + "%" }}
+                        />
+                      ),
+                    )}
                   </div>
                 </div>
               );

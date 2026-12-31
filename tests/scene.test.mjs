@@ -11,6 +11,11 @@ import {
   moveHeight,
   pointTimes,
   PathCurve,
+  arch,
+  middleOf,
+  guideIndices,
+  setWaypoint,
+  pathCurve,
   continuation,
 } from "../src/model.ts";
 
@@ -158,5 +163,78 @@ test("a vertical camera movement stays directly above its starting point", () =>
     assert.equal(p.x, 2);
     assert.equal(p.z, 4);
     assert.ok(p.y >= 1 && p.y <= 6);
+  }
+});
+
+test("smooth a 41-point stroke with a spike without moving any ground point", () => {
+  const shot = initial().shots[0];
+  const original = shot.camera;
+  original.path = Array.from({ length: 41 }, (_, i) => [
+    i / 4 - 5,
+    i === 16 ? 4 : 0.72,
+    2 * Math.sin((i * Math.PI) / 20),
+  ]);
+  const smooth = arch(original, 3.5);
+  assert.equal(original.path[16][1], 4);
+  assert.deepEqual(guideIndices(smooth.path.length), [0, 10, 20, 30, 40]);
+  const before = pathCurve(original.path),
+    after = pathCurve(smooth.path, smooth.midHeight);
+  let last = 0.72;
+  for (let i = 0; i <= 400; i++) {
+    const a = before.getPoint(i / 400),
+      b = after.getPoint(i / 400);
+    assert.equal(a.x, b.x);
+    assert.equal(a.z, b.z);
+    assert.ok(i <= 200 ? b.y >= last - 1e-8 : b.y <= last + 1e-8);
+    if (i === 200) assert.ok(Math.abs(b.y - 3.5) < 1e-8);
+    last = b.y;
+  }
+  assert.equal(last, 0.72);
+  const times = pointTimes(smooth.path, smooth.midHeight);
+  for (const [i, t] of times.entries()) {
+    const actual = cameraAt({ ...shot, camera: smooth }, t);
+    assert.ok(
+      actual.toArray().every((v, j) => Math.abs(v - smooth.path[i][j]) < 1e-6),
+    );
+  }
+});
+
+test("height is measured halfway along the ground even with uneven points and unequal endpoints", () => {
+  const project = initial(),
+    shot = project.shots[0];
+  shot.camera.path = [
+    [0, 1, 0],
+    [0.1, 3, 0],
+    [0.2, 1, 0],
+    [8, 2, 0],
+  ];
+  shot.camera = arch(shot.camera, 5);
+  const mid = middleOf(shot.camera);
+  assert.ok(Math.abs(mid.value[0] - 4) < 0.001);
+  assert.ok(Math.abs(mid.value[1] - 5) < 1e-6);
+  assert.ok(mid.time > 0.5);
+  const saved = parseProject(JSON.stringify(project)).shots[0];
+  assert.ok(Math.abs(cameraAt(saved, mid.time).y - 5) < 1e-6);
+  assert.equal(cameraAt(saved, 0).y, 1);
+  assert.equal(cameraAt(saved, 1).y, 2);
+  assert.equal(continuation(saved).camera.midHeight, undefined);
+  assert.equal(preset(saved, "push").camera.midHeight, undefined);
+  const explicit = setWaypoint(saved.camera, 1, [0.1, 2.5, 0]);
+  assert.equal(explicit.midHeight, undefined);
+  assert.equal(explicit.path[1][1], 2.5);
+});
+
+test("two endpoints can form an arch or a dip with no extra waypoint", () => {
+  const shot = initial().shots[0];
+  shot.camera.path = [
+    [0, 2, 0],
+    [8, 2, 0],
+  ];
+  for (const height of [0, 4]) {
+    shot.camera = arch(shot.camera, height);
+    assert.equal(shot.camera.path.length, 2);
+    assert.ok(Math.abs(cameraAt(shot, 0.5).y - height) < 1e-6);
+    assert.equal(cameraAt(shot, 0).y, 2);
+    assert.equal(cameraAt(shot, 1).y, 2);
   }
 });

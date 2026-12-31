@@ -4,6 +4,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
   aim,
   cameraAt,
+  guideIndices,
   position,
   vec,
   type Actor,
@@ -113,8 +114,11 @@ export class Engine {
     this.controls.enableRotate = this.view !== "top";
     this.controls.update();
   }
-  framePath(path: V[]) {
-    const bounds = new T.Box3().setFromPoints(path.map(vec));
+  framePath(camera: Actor) {
+    const bounds = new T.Box3().setFromPoints(camera.path.map(vec));
+    bounds.min.y = Math.min(bounds.min.y, 0);
+    bounds.max.y = Math.max(bounds.max.y, camera.midHeight ?? 0, 6);
+
     const center = bounds.getCenter(new T.Vector3());
     const radius = bounds.getSize(new T.Vector3()).length() * 0.5;
     const half = Math.atan(
@@ -149,7 +153,12 @@ export class Engine {
     });
     this.extras.clear();
   }
+  private guideKey = "";
+  // Thumbnail renders temporarily swap shots but must retain the editor mode.
+  lifting = false;
+  point = 0;
   sync(s: Shot, active: string) {
+    const { lifting, point } = this;
     if (this.shot?.environment !== s.environment) {
       this.world.remove(this.terrain);
       this.terrain = environment(s.environment);
@@ -217,7 +226,10 @@ export class Engine {
       this.items.set(a.id, g);
       (a === s.camera ? this.guides : this.world).add(g);
     }
-    if (s === this.shot && active === this.active) return;
+    const key = [this.view, lifting, point].join("-");
+    if (s === this.shot && active === this.active && key === this.guideKey)
+      return;
+    this.guideKey = key;
     this.shot = s;
     this.active = active;
     this.clearExtras();
@@ -228,27 +240,37 @@ export class Engine {
         ? Array.from({ length: 20 }, (_, i) => cameraAt(s, i / 19).toArray())
         : chosen.path;
     if (path.length > 1) {
-      const points = Array.from({ length: 91 }, (_, i) =>
-        position(path, i / 90).add(new T.Vector3(0, 0.04, 0)),
-      );
-      const line = new T.Line(
-        new T.BufferGeometry().setFromPoints(points),
-        new T.LineDashedMaterial({
-          color: blue,
-          dashSize: 0.14,
-          gapSize: 0.075,
-        }),
-      );
-      line.computeLineDistances();
-      this.extras.add(line);
+      const customCamera = chosen === s.camera && !s.follow;
+      if (!customCamera) {
+        const points = Array.from({ length: 91 }, (_, i) =>
+          position(path, i / 90).add(new T.Vector3(0, 0.04, 0)),
+        );
+        const line = new T.Line(
+          new T.BufferGeometry().setFromPoints(points),
+          new T.LineDashedMaterial({
+            color: blue,
+            dashSize: 0.14,
+            gapSize: 0.075,
+          }),
+        );
+        line.computeLineDistances();
+        this.extras.add(line);
+      }
+      const ids = guideIndices(path.length);
       for (const [i, v] of path.entries()) {
+        if (
+          customCamera &&
+          (lifting || (path.length > 8 && i !== point && !ids.includes(i)))
+        )
+          continue;
         if (chosen === s.camera && s.follow) break;
         const node = new T.Mesh(
           new T.SphereGeometry(0.084),
           new T.MeshBasicMaterial({ color: blue }),
         );
         node.position.set(...v);
-        node.position.y += 0.05;
+        if (customCamera && this.view === "top") node.position.y = 0.05;
+        else node.position.y += 0.05;
         node.userData.point = i;
         this.extras.add(node);
       }
