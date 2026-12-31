@@ -4,7 +4,6 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
   aim,
   cameraAt,
-  guideIndices,
   position,
   vec,
   type Actor,
@@ -114,6 +113,23 @@ export class Engine {
     this.controls.enableRotate = this.view !== "top";
     this.controls.update();
   }
+  frameGround(actor: Actor) {
+    // Keep the endpoint reachable when extending a path outside the initial viewport.
+    const bounds = new T.Box3().setFromPoints(actor.path.map(vec));
+    const center = bounds.getCenter(new T.Vector3()).setY(0);
+    const size = bounds.getSize(new T.Vector3());
+    const height = Math.max(
+      16,
+      (Math.max(size.x / this.editor.aspect, size.z) * 0.78) /
+        Math.tan(T.MathUtils.degToRad(this.editor.fov / 2)),
+    );
+    this.controls.maxDistance = Math.max(32, height);
+    this.editor.far = Math.max(150, height + 100);
+    this.editor.updateProjectionMatrix();
+    this.controls.target.copy(center);
+    this.editor.position.set(0, height, 0.001).add(center);
+    this.controls.update();
+  }
   framePath(camera: Actor) {
     const bounds = new T.Box3().setFromPoints(camera.path.map(vec));
     bounds.min.y = Math.min(bounds.min.y, 0);
@@ -153,12 +169,8 @@ export class Engine {
     });
     this.extras.clear();
   }
-  private guideKey = "";
-  // Thumbnail renders temporarily swap shots but must retain the editor mode.
   lifting = false;
-  point = 0;
   sync(s: Shot, active: string) {
-    const { lifting, point } = this;
     if (this.shot?.environment !== s.environment) {
       this.world.remove(this.terrain);
       this.terrain = environment(s.environment);
@@ -226,54 +238,24 @@ export class Engine {
       this.items.set(a.id, g);
       (a === s.camera ? this.guides : this.world).add(g);
     }
-    const key = [this.view, lifting, point].join("-");
-    if (s === this.shot && active === this.active && key === this.guideKey)
-      return;
-    this.guideKey = key;
+    if (s === this.shot && active === this.active) return;
     this.shot = s;
     this.active = active;
     this.clearExtras();
     const chosen = actors.find((a) => a.id === active && !a.hidden);
     if (!chosen) return;
-    const path =
-      chosen === s.camera && s.follow
-        ? Array.from({ length: 20 }, (_, i) => cameraAt(s, i / 19).toArray())
-        : chosen.path;
-    if (path.length > 1) {
-      const customCamera = chosen === s.camera && !s.follow;
-      if (!customCamera) {
-        const points = Array.from({ length: 91 }, (_, i) =>
-          position(path, i / 90).add(new T.Vector3(0, 0.04, 0)),
-        );
-        const line = new T.Line(
-          new T.BufferGeometry().setFromPoints(points),
-          new T.LineDashedMaterial({
-            color: blue,
-            dashSize: 0.14,
-            gapSize: 0.075,
-          }),
-        );
-        line.computeLineDistances();
-        this.extras.add(line);
-      }
-      const ids = guideIndices(path.length);
-      for (const [i, v] of path.entries()) {
-        if (
-          customCamera &&
-          (lifting || (path.length > 8 && i !== point && !ids.includes(i)))
-        )
-          continue;
-        if (chosen === s.camera && s.follow) break;
-        const node = new T.Mesh(
-          new T.SphereGeometry(0.084),
-          new T.MeshBasicMaterial({ color: blue }),
-        );
-        node.position.set(...v);
-        if (customCamera && this.view === "top") node.position.y = 0.05;
-        else node.position.y += 0.05;
-        node.userData.point = i;
-        this.extras.add(node);
-      }
+    if (chosen === s.camera && s.follow) {
+      const points = Array.from({ length: 91 }, (_, i) => cameraAt(s, i / 90));
+      const line = new T.Line(
+        new T.BufferGeometry().setFromPoints(points),
+        new T.LineDashedMaterial({
+          color: blue,
+          dashSize: 0.14,
+          gapSize: 0.075,
+        }),
+      );
+      line.computeLineDistances();
+      this.extras.add(line);
     }
     const ring = new T.Mesh(
       new T.RingGeometry(0.51, 0.54, 50),
@@ -410,7 +392,7 @@ export class Engine {
     for (const h of hits) {
       let o: T.Object3D | null = h.object;
       while (o) {
-        if (o.userData.id || o.userData.point != null) return o.userData;
+        if (o.userData.id) return o.userData;
         o = o.parent;
       }
     }

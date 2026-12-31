@@ -54,7 +54,9 @@ import {
   pointTimes,
   guideIndices,
   setWaypoint,
+  appendWaypoint,
 } from "./model";
+import { useSketch } from "./sketch";
 import { Stage } from "./Stage";
 import { Engine } from "./engine";
 import { Builder, Palette, icons, Num, XYZ } from "./controls";
@@ -89,8 +91,9 @@ function App() {
   const [time, tick] = useState(0),
     [playing, play] = useState(false),
     [loop, repeat] = useState(false);
-  const [drawing, draw] = useState(false),
-    [popup, show] = useState(""),
+  const sketch = useSketch();
+  const drawing = !!sketch.draft;
+  const [popup, show] = useState(""),
     [builder, build] = useState<boolean | Asset>(false);
   const [thumbs, images] = useState<Record<string, string>>({}),
     [saved, savedState] = useState(true);
@@ -106,7 +109,7 @@ function App() {
   const select = (id: string, point = 0) => {
     choose(id);
     setPoint(point);
-    draw(false);
+    sketch.cancel();
   };
   function update(p: Project, idx = index, merge = false) {
     if (!merge) undo.current = [...undo.current.slice(-49), state];
@@ -135,6 +138,7 @@ function App() {
     );
   }
   function history(back: boolean) {
+    if (drawing) return sketch.history(back);
     const from = back ? undo : redo,
       to = back ? redo : undo;
     const previous = from.current.pop();
@@ -142,7 +146,7 @@ function App() {
       to.current.push(state);
       set(previous);
       stop();
-      draw(false);
+      sketch.cancel();
       tick(0);
       show("");
     }
@@ -270,22 +274,27 @@ function App() {
       if (
         progress !== null ||
         builder ||
-        e.target instanceof HTMLInputElement ||
+        (e.target instanceof HTMLInputElement && e.target.type !== "range") ||
         e.target instanceof HTMLSelectElement
       )
         return;
       if (e.key === "Escape") {
         show("");
-        draw(false);
+        sketch.cancel();
       }
-      if (popup || drawing) return;
+      if (popup) return;
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        ["z", "y"].includes(e.key.toLowerCase())
+      ) {
+        e.preventDefault();
+        history(!e.shiftKey && e.key.toLowerCase() === "z");
+        return;
+      }
+      if (drawing) return;
       if (e.code === "Space") {
         e.preventDefault();
         toggle();
-      }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
-        e.preventDefault();
-        history(!e.shiftKey);
       }
     };
     window.addEventListener("keydown", keys);
@@ -336,33 +345,37 @@ function App() {
     );
   const Icon = icons[selected.kind] || Box;
   const list = [s.camera, ...s.actors];
-  function drawMode() {
-    seek(0);
-    draw(true);
+  function drawMode(extend = false) {
+    seek(extend ? s.duration : 0);
+    sketch.start(selected, extend);
   }
   return (
     <main>
-      <header inert={drawing}>
+      <header>
         <div className="logo">
           <Clapperboard />
         </div>
         <b className="brand">Storyboard Studio</b>
         <i />
-        <button className="project" onClick={() => show("project")}>
+        <button
+          className="project"
+          disabled={drawing}
+          onClick={() => show("project")}
+        >
           {project.name}
           <ChevronDown />
         </button>
         <i />
         <button
           title="Hoàn tác"
-          disabled={!undo.current.length}
+          disabled={!(sketch.draft?.past ?? undo.current).length}
           onClick={() => history(true)}
         >
           <Undo2 />
         </button>
         <button
           title="Làm lại"
-          disabled={!redo.current.length}
+          disabled={!(sketch.draft?.future ?? redo.current).length}
           onClick={() => history(false)}
         >
           <Redo2 />
@@ -370,7 +383,7 @@ function App() {
         <div className="grow" />
         <span className="saved">
           <CloudCheck />
-          {saved ? "Đã lưu" : "Lỗi lưu"}
+          {drawing ? "Bản nháp" : saved ? "Đã lưu" : "Lỗi lưu"}
         </span>
         <button className="border" disabled={drawing} onClick={capture}>
           <Camera />
@@ -626,21 +639,25 @@ function App() {
               </button>
             )}
           </div>
-          <button className="border wide" disabled={drawing} onClick={drawMode}>
+          <button
+            className="border wide"
+            disabled={drawing}
+            onClick={() => drawMode()}
+          >
             <PenLine />
             Vẽ đường {cam ? "máy" : "đi"}
           </button>
+          {selected.path.length > 1 && !(cam && s.follow) && (
+            <button className="border wide" onClick={() => drawMode(true)}>
+              <Plus /> Vẽ tiếp từ điểm cuối
+            </button>
+          )}
           {cam && (
             <button
               className="border wide"
               onClick={() => {
                 const v = engine.current?.editor.position.toArray() as V;
-                if (v)
-                  change({
-                    ...selected,
-                    path: [...selected.path, v],
-                    midHeight: undefined,
-                  });
+                if (v) change(appendWaypoint(selected, v));
               }}
             >
               <Plus />
@@ -676,8 +693,8 @@ function App() {
           select={select}
           change={change}
           time={time}
-          drawing={drawing}
-          setDrawing={draw}
+          sketch={sketch}
+          extend={() => drawMode(true)}
           stop={stop}
         />
         <aside className="board" inert={drawing}>

@@ -251,7 +251,7 @@ export function middleOf(camera: Actor) {
 export function setWaypoint(actor: Actor, index: number, value: V) {
   const path = actor.path.map((p, i) => (i === index ? value : p));
   if (actor.midHeight == null) return { ...actor, path };
-  if (index > 0 && index < path.length - 1 && value[1] !== actor.path[index][1])
+  if (path.length > 2 && value[1] !== actor.path[index][1])
     return { ...actor, path, midHeight: undefined };
   return arch({ ...actor, path }, actor.midHeight);
 }
@@ -406,4 +406,58 @@ export function pointTimes(path: V[], middle?: number) {
   const times = path.map((_, i) => distanceAt(lengths, i / (path.length - 1)));
   marks.set(c, times);
   return times;
+}
+
+// Project onto the closest visible segment of the sampled editor curve.
+// Return a spline parameter, not elapsed time: a long segment can contain
+// the click even if the closest waypoint belongs to a different bend.
+export function nearestParameter(
+  samples: ([number, number] | null)[],
+  x: number,
+  y: number,
+) {
+  let distance = Infinity,
+    t = 0;
+  for (let i = 1; i < samples.length; i++) {
+    const a = samples[i - 1],
+      b = samples[i];
+    if (!a || !b) continue;
+    const dx = b[0] - a[0],
+      dy = b[1] - a[1];
+    const f = Math.max(
+      0,
+      Math.min(
+        1,
+        ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1),
+      ),
+    );
+    const d = (x - a[0] - dx * f) ** 2 + (y - a[1] - dy * f) ** 2;
+    if (d < distance) {
+      distance = d;
+      t = (i - 1 + f) / (samples.length - 1);
+    }
+  }
+  return t;
+}
+export function insertWaypoint(actor: Actor, t: number) {
+  const path = actor.path.slice();
+  const index = Math.floor(t * (path.length - 1)) + 1;
+  const value = pathCurve(actor.path, actor.midHeight)
+    .getPoint(t)
+    .toArray() as V;
+  path.splice(index, 0, value);
+  const next = { ...actor, path };
+  return {
+    actor: actor.midHeight == null ? next : arch(next, actor.midHeight),
+    index,
+  };
+}
+export function appendWaypoint(actor: Actor, position: V) {
+  const path = actor.path.slice();
+  // A two-point arch has no stored interior waypoint. Preserve its crest
+  // before converting to explicit heights for the extended route.
+  if (actor.midHeight != null && path.length === 2)
+    path.splice(1, 0, middleOf(actor).value);
+  path.push(position);
+  return { ...actor, path, midHeight: undefined };
 }

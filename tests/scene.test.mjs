@@ -16,6 +16,9 @@ import {
   guideIndices,
   setWaypoint,
   pathCurve,
+  appendWaypoint,
+  insertWaypoint,
+  nearestParameter,
   continuation,
 } from "../src/model.ts";
 
@@ -237,4 +240,66 @@ test("two endpoints can form an arch or a dip with no extra waypoint", () => {
     assert.equal(cameraAt(shot, 0).y, 2);
     assert.equal(cameraAt(shot, 1).y, 2);
   }
+});
+
+test("screen picking inserts a point on the intended segment, including height", () => {
+  const camera = initial().shots[0].camera;
+  camera.path = [
+    [0, 1, 0],
+    [3, 2, 0],
+    [3, 4, 5],
+  ];
+  const t = nearestParameter(
+    [
+      [0, 0],
+      [90, 0],
+      [90, 30],
+    ],
+    92,
+    15,
+  );
+  assert.equal(t, 0.75);
+  const { actor, index } = insertWaypoint(camera, t);
+  assert.equal(index, 2);
+  assert.deepEqual(
+    actor.path[2],
+    pathCurve(camera.path).getPoint(0.75).toArray(),
+  );
+  assert.deepEqual(
+    actor.path.filter((_, i) => i !== index),
+    camera.path,
+  );
+  assert.equal(nearestParameter([null, [0, 0], [100, 0]], 20, 4), 0.6);
+});
+
+test("lifting any waypoint keeps the others fixed, including the endpoints of a smooth path", () => {
+  const camera = arch(initial().shots[0].camera, 3.5);
+  for (const [i, [x, y, z]] of camera.path.entries()) {
+    const changed = setWaypoint(camera, i, [x, y + 0.4, z]);
+    assert.deepEqual(
+      changed.path,
+      camera.path.map((p, j) => (i === j ? [x, y + 0.4, z] : p)),
+    );
+    assert.equal(changed.midHeight, undefined);
+  }
+});
+
+test("extension retains the existing points and preserves a virtual two-point crest", () => {
+  const a = initial().shots[0].camera;
+  const v = [6, 2, 1];
+  assert.deepEqual(appendWaypoint(a, v).path, [...a.path, v]);
+  const archCamera = arch(
+    {
+      ...a,
+      path: [
+        [0, 2, 0],
+        [6, 2, 0],
+      ],
+    },
+    4,
+  );
+  const next = appendWaypoint(archCamera, v);
+  assert.deepEqual(next.path, [[0, 2, 0], [3, 4, 0], [6, 2, 0], v]);
+  assert.equal(next.midHeight, undefined);
+  assert.equal(archCamera.path.length, 2);
 });

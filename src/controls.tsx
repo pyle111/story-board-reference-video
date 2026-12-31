@@ -269,8 +269,6 @@ export function Builder({
             );
           }}
           stop={() => {}}
-          drawing={false}
-          setDrawing={() => {}}
         />
         <aside>
           <h3>Chỉnh khối {index + 1}</h3>

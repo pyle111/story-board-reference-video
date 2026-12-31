@@ -7,6 +7,7 @@ import {
   Maximize2,
   Map,
   Undo2,
+  Redo2,
   Check,
   X,
   PenLine,
@@ -14,8 +15,17 @@ import {
   ArrowUpDown,
 } from "lucide-react";
 import { Engine, type View } from "./engine";
-import { HeightTools } from "./HeightTools";
-import { arch, type Shot, type Actor, type V } from "./model";
+import { PathHandles } from "./PathHandles";
+import type { SketchController } from "./sketch";
+import { HeightTools, type Mode } from "./HeightTools";
+import {
+  appendWaypoint,
+  setWaypoint,
+  pointTimes,
+  type Shot,
+  type Actor,
+  type V,
+} from "./model";
 
 export function Stage(p: {
   shot: Shot;
@@ -26,8 +36,8 @@ export function Stage(p: {
   seek?: (t: number) => void;
   time: number;
   engine: MutableRefObject<Engine | null>;
-  drawing: boolean;
-  setDrawing: (x: boolean) => void;
+  sketch?: SketchController;
+  extend?: () => void;
   builder?: boolean;
   playing?: boolean;
   stop: () => void;
@@ -40,11 +50,20 @@ export function Stage(p: {
     [grid, setGrid] = useState(true),
     [err, setErr] = useState(false);
   const [heightMode, setHeightMode] = useState(false);
+  const [mode, setMode] = useState<Mode>("middle");
+  const [showY, setShowY] = useState(false);
+  const preserveView = useRef(false);
+  const sketch = p.sketch,
+    draft = sketch?.draft,
+    drawing = !!draft;
+  const route = draft?.actor ?? p.selected;
+  const points = route.path;
+  const point = draft?.point ?? p.point ?? 0;
   const isCamera = p.selected.id === p.shot.camera.id;
   const canLift =
     isCamera &&
     !p.builder &&
-    !p.drawing &&
+    !drawing &&
     !p.shot.follow &&
     p.selected.path.length > 1;
   const lifting = canLift && heightMode && view === "3d";
@@ -52,18 +71,33 @@ export function Stage(p: {
   useEffect(() => {
     if (!canLift) setHeightMode(false);
   }, [canLift, p.shot.id]);
-  const [points, setPoints] = useState<V[]>([]);
-  const draft = useRef<V[]>([]);
-  function update(v: V[]) {
-    draft.current = v;
-    setPoints(v);
-  }
   useEffect(() => {
-    if (p.drawing) {
-      update([]);
-      setView("top");
-    }
-  }, [p.drawing]);
+    setShowY(false);
+    if (drawing) setView("top");
+  }, [drawing, p.selected.id, view]);
+  function choosePoint(i: number, actor = route) {
+    if (draft) sketch!.select(i);
+    else p.select(actor.id, i);
+    p.seek?.(pointTimes(actor.path, actor.midHeight)[i] * p.shot.duration);
+    if (canLift && view === "3d") {
+      preserveView.current = !lifting;
+      setMode("point");
+      setHeightMode(true);
+    } else setShowY(true);
+  }
+  function editPoint(actor: Actor, i: number, merge: boolean) {
+    if (draft) sketch!.change(actor, i, merge);
+    else p.change(actor, merge);
+    choosePoint(i, actor);
+  }
+  const sliderDrag = useRef(false);
+  const canEdit =
+    !p.builder &&
+    !route.hidden &&
+    view !== "film" &&
+    (drawing
+      ? points.length > 0
+      : points.length > 1 && !(isCamera && p.shot.follow));
   useEffect(() => {
     let engine: Engine;
     try {
@@ -77,8 +111,6 @@ export function Stage(p: {
     const el = engine.canvas;
     let drag:
       | {
-          id: string;
-          point?: number;
           start: V;
           object: Actor;
           started: boolean;
@@ -88,33 +120,33 @@ export function Stage(p: {
     function down(e: PointerEvent) {
       const q = current.current;
       if (e.button !== 0 || engine.view === "film" || engine.lifting) return;
-      if (q.drawing) {
+      const sketch = q.sketch,
+        draft = sketch?.latest.current;
+      if (draft && sketch) {
         e.stopImmediatePropagation();
         el.setPointerCapture(e.pointerId);
         pen = true;
         const v = engine.ground(e);
-        if (v) update([...draft.current, [v[0], q.selected.path[0][1], v[2]]]);
+        if (v) {
+          const y = draft.actor.path.at(-1)?.[1] ?? q.selected.path[0][1];
+          const actor = appendWaypoint(draft.actor, [v[0], y, v[2]]);
+          sketch.change(actor, actor.path.length - 1);
+          setShowY(false);
+        } else pen = false;
         return;
       }
       const hit = engine.hit(e);
       if (!hit) return;
-      const item = hit.id
-        ? [...q.shot.actors, q.shot.camera].find((a) => a.id === hit.id)
-        : q.selected;
-      const start = engine.ground(
-        e,
-        hit.point != null && !(engine.view === "top" && item === q.shot.camera)
-          ? item?.path[hit.point]?.[1]
-          : 0,
+      const item = [...q.shot.actors, q.shot.camera].find(
+        (a) => a.id === hit.id,
       );
+      const start = engine.ground(e);
       if (!item || !start) return;
       e.stopImmediatePropagation();
       el.setPointerCapture(e.pointerId);
       q.stop();
-      q.select(item.id, hit.point);
+      q.select(item.id);
       drag = {
-        id: item.id,
-        point: hit.point,
         start,
         object: item,
         started: false,
@@ -122,28 +154,31 @@ export function Stage(p: {
     }
     function move(e: PointerEvent) {
       if (!pen && !drag) return;
-      const v = engine.ground(e, drag?.point != null ? drag.start[1] : 0);
+      const v = engine.ground(e);
       if (!v) return;
       if (pen) {
-        const last = draft.current.at(-1);
+        const sketch = current.current.sketch,
+          actor = sketch?.latest.current?.actor;
+        if (!actor || !sketch) return;
+        const last = actor.path.at(-1);
         if (
           last &&
           Math.hypot(last[0] - v[0], last[2] - v[2]) > 0.65 &&
-          draft.current.length < 80
+          actor.path.length < 500
         )
-          update([...draft.current, [v[0], last[1], v[2]]]);
+          sketch.change(
+            appendWaypoint(actor, [v[0], last[1], v[2]]),
+            actor.path.length,
+            true,
+          );
       } else if (drag) {
-        const { object, point, start, started } = drag;
-        const path = object.path.map(([x, y, z], i): V =>
-          point == null || point === i
-            ? [x + v[0] - start[0], y, z + v[2] - start[2]]
-            : [x, y, z],
-        );
-        const changed = { ...object, path };
-        current.current.change(
-          object.midHeight == null ? changed : arch(changed, object.midHeight),
-          started,
-        );
+        const { object, start, started } = drag;
+        const path = object.path.map(([x, y, z]): V => [
+          x + v[0] - start[0],
+          y,
+          z + v[2] - start[2],
+        ]);
+        current.current.change({ ...object, path }, started);
         drag.started = true;
       }
     }
@@ -179,39 +214,34 @@ export function Stage(p: {
       if (view !== "film") eng.reset();
     }
     eng.gridOn = grid;
-    eng.controls.enabled = view !== "film" && !p.drawing;
-  }, [view, grid, p.drawing]);
+    eng.controls.enabled = view !== "film" && !drawing;
+  }, [view, grid, drawing]);
   useEffect(() => {
-    if (lifting) p.engine.current?.framePath(current.current.selected);
+    if (draft?.extend && view === "top")
+      p.engine.current?.frameGround(p.selected);
+  }, [draft?.extend, view, p.selected]);
+  useEffect(() => {
+    if (lifting && !preserveView.current)
+      p.engine.current?.framePath(current.current.selected);
+    preserveView.current = false;
   }, [lifting, p.shot.id]);
   useEffect(() => {
     const eng = p.engine.current;
     if (!eng) return;
     let s = p.shot;
-    if (p.drawing && points.length) {
-      const a = { ...p.selected, path: points, midHeight: undefined };
+    if (drawing && points.length) {
+      const a = route;
       s =
         a.id === s.camera.id
           ? { ...s, camera: a, follow: undefined }
           : { ...s, actors: s.actors.map((o) => (o.id === a.id ? a : o)) };
     }
     eng.lifting = lifting;
-    eng.point = p.point ?? 0;
     eng.sync(s, p.selected.id);
     eng.render(p.time / s.duration);
-  }, [
-    p.shot,
-    p.selected,
-    p.time,
-    points,
-    p.drawing,
-    view,
-    grid,
-    lifting,
-    p.point,
-  ]);
+  }, [p.shot, p.selected, p.time, points, drawing, view, grid, lifting, route]);
   return (
-    <section className={"stage " + (p.drawing ? "draw" : "")}>
+    <section className={"stage " + (drawing ? "draw" : "")}>
       <div className="canvas" ref={host} />
       {err && (
         <div className="error">
@@ -228,7 +258,7 @@ export function Stage(p: {
         ).map(([id, Icon, label]) => (
           <button
             key={String(id)}
-            disabled={p.drawing}
+            disabled={drawing}
             className={view === id ? "active" : ""}
             onClick={() => {
               setHeightMode(false);
@@ -247,6 +277,7 @@ export function Stage(p: {
             onClick={() => {
               p.stop();
               setView("3d");
+              setMode("middle");
               setHeightMode(!lifting);
             }}
           >
@@ -255,39 +286,69 @@ export function Stage(p: {
           </button>
         )}
       </div>
-      {isCamera &&
-        !p.builder &&
-        view !== "film" &&
-        p.engine.current &&
-        (p.drawing ? points.length > 1 : canLift) && (
-          <HeightTools
-            key={p.shot.id + String(lifting)}
-            engine={p.engine.current}
-            shot={
-              p.drawing
-                ? {
-                    ...p.shot,
-                    camera: {
-                      ...p.selected,
-                      path: points,
-                      midHeight: undefined,
-                    },
-                    follow: undefined,
-                  }
-                : p.shot
-            }
-            time={p.time}
-            point={p.drawing ? 0 : (p.point ?? 0)}
-            active={lifting}
-            top={view === "top"}
-            select={(i, progress) => {
-              p.select(p.selected.id, i);
-              p.seek?.(progress * p.shot.duration);
+      {lifting && p.engine.current && (
+        <HeightTools
+          engine={p.engine.current}
+          mode={mode}
+          setMode={setMode}
+          shot={p.shot}
+          time={p.time}
+          point={point}
+          select={(i, progress) => {
+            p.select(p.selected.id, i);
+            p.seek?.(progress * p.shot.duration);
+          }}
+          edit={p.change}
+          close={() => setHeightMode(false)}
+        />
+      )}
+      {canEdit && p.engine.current && (
+        <PathHandles
+          key={route.id}
+          actor={route}
+          point={point}
+          engine={p.engine.current}
+          top={view === "top"}
+          select={choosePoint}
+          edit={editPoint}
+          extend={drawing ? undefined : p.extend}
+        />
+      )}
+      {canEdit && !lifting && showY && points[point] && (
+        <div className="point-y floating">
+          <label htmlFor="point-altitude">Y · Điểm {point + 1}</label>
+          <input
+            id="point-altitude"
+            type="range"
+            min="0"
+            max={Math.max(10, points[point][1])}
+            step="0.1"
+            value={points[point][1]}
+            onPointerDown={() => {
+              sliderDrag.current = false;
             }}
-            edit={p.change}
-            close={() => setHeightMode(false)}
+            onPointerUp={() => {
+              sliderDrag.current = false;
+            }}
+            onKeyDown={() => {
+              sliderDrag.current = false;
+            }}
+            onChange={(e) => {
+              const [x, , z] = points[point];
+              editPoint(
+                setWaypoint(route, point, [x, e.target.valueAsNumber, z]),
+                point,
+                sliderDrag.current,
+              );
+              sliderDrag.current = true;
+            }}
           />
-        )}
+          <b>{points[point][1].toFixed(2)} m</b>
+          <button title="Đóng chỉnh Y" onClick={() => setShowY(false)}>
+            <X />
+          </button>
+        </div>
+      )}
       {view !== "film" && (
         <div className="floating tools">
           <button
@@ -313,7 +374,7 @@ export function Stage(p: {
         <button
           className="monitor"
           onClick={() => setView("film")}
-          hidden={view === "film" || p.drawing}
+          hidden={view === "film" || drawing}
           title="Mở khung máy quay"
         >
           <canvas ref={preview} width={384} height={216} />
@@ -322,33 +383,46 @@ export function Stage(p: {
           </span>
         </button>
       )}
-      {!p.drawing && !lifting && view !== "film" && (
+      {!drawing && !lifting && view !== "film" && (
         <div className="hint">
-          <Move3d /> Kéo để di chuyển · Cuộn để thu phóng
+          <Move3d />{" "}
+          {canEdit
+            ? "Bấm đường để thêm điểm · Kéo điểm để chỉnh"
+            : "Kéo để di chuyển · Cuộn để thu phóng"}
         </div>
       )}
-      {p.drawing && (
+      {draft && sketch && (
         <div className="floating drawbar">
-          <PenLine /> Chấm điểm hoặc kéo để vẽ ({points.length}){" "}
+          <PenLine /> {draft.extend ? "Vẽ tiếp" : "Chấm hoặc kéo"} ·{" "}
+          {points.length} điểm
           <button
-            title="Bỏ điểm cuối"
-            onClick={() => update(points.slice(0, -1))}
+            disabled={!draft.past.length}
+            title="Hoàn tác nét vẽ (Ctrl+Z)"
+            onClick={() => sketch.history(true)}
           >
             <Undo2 />
           </button>
-          <button title="Hủy" onClick={() => p.setDrawing(false)}>
+          <button
+            disabled={!draft.future.length}
+            title="Làm lại nét vẽ (Ctrl+Shift+Z)"
+            onClick={() => sketch.history(false)}
+          >
+            <Redo2 />
+          </button>
+          <button title="Hủy" onClick={sketch.cancel}>
             <X />
           </button>
           <button
-            disabled={points.length < 2}
+            disabled={points.length < 2 || !draft.past.length}
             className="primary"
             onClick={() => {
-              p.change({ ...p.selected, path: points, midHeight: undefined });
-              p.setDrawing(false);
-              p.select(p.selected.id, 0);
+              p.change(route);
+              const i = draft.extend ? points.length - 1 : 0;
+              p.select(p.selected.id, i);
+              p.seek?.(draft.extend ? p.shot.duration : 0);
               setView("3d");
               if (isCamera) {
-                p.seek?.(0);
+                setMode(draft.extend ? "point" : "middle");
                 setHeightMode(true);
               }
             }}

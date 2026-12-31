@@ -1028,3 +1028,112 @@ p {
 .stage:has(.camera-guide) .monitor {
   z-index: 2;
 }
+
+.route-handles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.insert-path {
+  pointer-events: stroke;
+  cursor: copy;
+}
+.route-handles .waypoint,
+.route-handles .extend-path {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  padding: 0;
+  pointer-events: auto;
+  touch-action: none;
+  height: 16px;
+  width: 16px;
+  color: var(--blue);
+  background: white;
+  border: 2.5px solid var(--blue);
+  box-shadow: 0 1px 4px #0d36734d;
+  cursor: ns-resize;
+}
+.route-handles.top .waypoint {
+  cursor: move;
+}
+.route-handles.dense .waypoint {
+  height: 10px;
+  width: 10px;
+  border-width: 2px;
+}
+.route-handles .waypoint[aria-pressed="true"],
+.route-handles .waypoint:hover:not(:disabled) {
+  background: var(--blue);
+  box-shadow:
+    0 0 0 2px white,
+    0 0 0 4px #2466e944;
+  z-index: 1;
+}
+.route-handles .extend-path,
+.route-handles .extend-path:hover:not(:disabled) {
+  width: 25px;
+  height: 25px;
+  border: 2px solid white;
+  background: var(--blue);
+  color: white;
+  cursor: pointer;
+  box-shadow: 0 2px 6px #133f874d;
+}
+.extend-path svg {
+  stroke-width: 2.5;
+}
+.route-handles .extend-path:hover:not(:disabled) {
+  background: #174ec9;
+}
+.lift {
+  z-index: 1;
+}
+.lift::after {
+  content: "";
+  position: absolute;
+  top: 25px;
+  left: 11px;
+  height: 14px;
+  border-left: 2px dotted var(--blue);
+  pointer-events: none;
+}
+.lift.below::after {
+  top: -15px;
+}
+.point-y {
+  top: auto;
+  bottom: 14px;
+  padding: 6px 10px;
+  gap: 9px;
+}
+.point-y label:not(.num) {
+  margin: 0;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.point-y b {
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--blue);
+}
+.point-y button {
+  padding: 3px;
+}
+.point-y input[type="range"] {
+  width: 108px;
+}
+.draw .point-y {
+  bottom: 67px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.stage:has(.point-y) .hint {
+  display: none;
+}
+.stage:has(.camera-guide) .hint {
+  pointer-events: none;
+}
+.drawbar button {
+  padding: 7px;
+}

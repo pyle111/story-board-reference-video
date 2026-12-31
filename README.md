@@ -18,11 +18,18 @@ Mở địa chỉ local do Vite hiển thị. Dùng localhost hoặc HTTPS để
 2. Chọn **Vẽ đường đi** rồi chấm điểm hoặc kéo trên mặt bằng. Áp dụng khi có ít nhất hai điểm. Dùng các mũi tên cạnh vị trí để chọn điểm, chỉnh X, Y (cao độ) và Z.
 3. Trong **Camera**, chọn mục tiêu rồi chọn mẫu chuyển động hoặc vẽ đường máy. Có thể đặt thêm mục tiêu thứ hai, thời điểm chuyển và FOV. Chuyển hướng kéo dài một giây quanh mốc đã chọn.
    - Sau **Vẽ đường máy → Áp dụng**, kéo thanh **Độ cao giữa đường** hoặc nút ↕ để tạo một cung mượt qua nửa quãng đường trên mặt bằng. Hai đầu giữ nguyên độ cao. Nét xanh liền là đường máy, nét đứt xám là hình chiếu lên sàn, nét cam là hướng ngắm. Các đường hướng dẫn chỉ hiện khi dựng.
-   - Với đường đã lưu, chọn **Camera → Phối cảnh → Độ cao**. Nhấn **Làm mượt** hoặc đổi độ cao ở **Giữa đường** để thay các cao độ trung gian bằng một cung. Dùng **Hoàn tác** nếu muốn khôi phục. Chọn **Cả đường** để dịch tất cả cao độ cùng nhau hoặc **Từng điểm** để chỉnh cục bộ bằng hai nút mũi tên và thanh trượt. Nhấn **Xong** để trở lại chỉnh vị trí ngang.
+   - Với đường đã lưu, chọn **Camera → Phối cảnh → Độ cao**. Nhấn **Làm mượt** hoặc đổi độ cao ở **Giữa đường** để thay các cao độ trung gian bằng một cung. Dùng **Hoàn tác** nếu muốn khôi phục. Chọn **Cả đường** để dịch tất cả cao độ cùng nhau hoặc **Từng điểm** để chỉnh cục bộ bằng hai nút mũi tên và thanh trượt. Nhấn **Xong** để đóng bảng cao độ.
    - Mỗi điểm giữ nguyên X và Z. Thời lượng shot giữ nguyên, nhưng thời điểm qua từng điểm có thể thay đổi theo chiều dài đường máy 3D.
 4. Nhấn Space để phát hoặc dừng, kéo vạch trên timeline để tua. Bấm cửa sổ xem trước để xem khung 16:9. Mỗi lần xuất chỉ lấy shot đang chọn.
 5. Dùng **Thêm shot** để tiếp nối, nhân bản hoặc mở cảnh trống. Nút ba chấm của từng shot cho đổi tên, sắp xếp và xóa. Ctrl/Cmd+Z hoàn tác, thêm Shift để làm lại.
 6. Dự án tự lưu trong localStorage của trình duyệt. Nhấn tên dự án ở thanh trên để tải hoặc mở JSON kèm mẫu ghép. Tải xuống trước khi đổi máy, đổi tên miền hoặc xóa dữ liệu duyệt web.
+
+### Chỉnh đường máy và đường đi của đối tượng
+
+- Bấm trực tiếp lên nét xanh để chèn điểm giữa hai điểm, khi đang vẽ hoặc sau khi áp dụng. Bấm vùng trống trong lúc vẽ để nối thêm điểm ở cuối.
+- Trong **Phối cảnh**, bấm một điểm rồi kéo lên hoặc xuống để chỉnh riêng Y. Trong **Mặt bằng** hoặc khi đang vẽ, kéo điểm để đổi X và Z, dùng thanh Y để chỉnh độ cao.
+- Bấm **+** cạnh điểm cuối hoặc **Vẽ tiếp từ điểm cuối**, chấm hay kéo thêm trên mặt bằng, rồi nhấn **Áp dụng**. Điểm mới kế thừa độ cao của điểm cuối. Với cung hai điểm, Studio giữ đỉnh cung bằng cách thêm một điểm giữa khi nối dài.
+- **Ctrl/Cmd+Z** hoặc nút **Hoàn tác** lùi một thao tác. Một lần kéo liên tục tính là một thao tác. Dùng **Ctrl/Cmd+Shift+Z** để làm lại. Trong khi vẽ, lịch sử chỉ áp dụng cho bản nháp. **Hủy** bỏ bản nháp. Sau **Áp dụng**, hoàn tác một lần để khôi phục đường cũ.
 
 ### Tạo mẫu ghép riêng
 
