@@ -57,7 +57,7 @@ export function Stage(p: {
       return;
     }
     p.engine.current = engine;
-    const el = engine.renderer.domElement;
+    const el = engine.canvas;
     let drag:
       | {
           id: string;
@@ -174,7 +174,7 @@ export function Stage(p: {
       <div className="canvas" ref={host} />
       {err && (
         <div className="error">
-          Không thể mở WebGL 2. Hãy bật tăng tốc đồ họa trên trình duyệt.
+          Không thể khởi tạo cảnh 3D. Vui lòng tải lại trang.
         </div>
       )}
       <div className="floating viewbar">

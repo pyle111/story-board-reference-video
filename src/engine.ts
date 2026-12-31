@@ -1,3 +1,4 @@
+import { CanvasScene } from "./cpu";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
@@ -15,10 +16,9 @@ export type View = "3d" | "top" | "film";
 export const take = (a: Actor, t: number) => position(a.path, t);
 const blue = 0x1362fa;
 export class Engine {
-  renderer = new T.WebGLRenderer({
-    antialias: true,
-    preserveDrawingBuffer: true,
-  });
+  readonly canvas = document.createElement("canvas");
+  private readonly renderer?: T.WebGLRenderer;
+  private readonly cpu?: CanvasScene;
   world = new T.Scene();
   editor = new T.PerspectiveCamera(43, 1, 0.08, 150);
   film = new T.PerspectiveCamera(43, 16 / 9, 0.06, 150);
@@ -37,6 +37,7 @@ export class Engine {
   recording = false;
   record(on: boolean) {
     this.recording = on;
+    if (!this.renderer) return;
     const r = this.renderer;
     r.setPixelRatio(on ? 1 : Math.min(window.devicePixelRatio, 1.5));
     if (on) r.setSize(1280, 720, false);
@@ -48,12 +49,27 @@ export class Engine {
     public preview: HTMLCanvasElement,
     public builder = false,
   ) {
-    const r = this.renderer;
-    r.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-    host.appendChild(r.domElement);
-    r.shadowMap.enabled = true;
-    r.shadowMap.autoUpdate = false;
-    r.shadowMap.type = T.PCFShadowMap;
+    const context = this.canvas.getContext("webgl2", {
+      antialias: true,
+      preserveDrawingBuffer: true,
+      alpha: true,
+    });
+    if (context) {
+      const r = (this.renderer = new T.WebGLRenderer({
+        canvas: this.canvas,
+        context,
+        antialias: true,
+        preserveDrawingBuffer: true,
+      }));
+      r.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+      r.shadowMap.enabled = true;
+      r.shadowMap.autoUpdate = false;
+      r.shadowMap.type = T.PCFShadowMap;
+    } else {
+      this.cpu = new CanvasScene();
+      this.canvas.dataset.renderer = "cpu";
+    }
+    host.appendChild(this.canvas);
     this.world.background = new T.Color(0xbddbf7);
     this.world.fog = new T.FogExp2(0xe2effa, 0.032);
     const sun = new T.DirectionalLight(0xfff2dc, 2.22);
@@ -78,7 +94,7 @@ export class Engine {
     this.grid.material.opacity = 0.3;
     this.grid.position.y = 0.024;
     this.guides.add(this.grid, this.extras);
-    this.controls = new OrbitControls(this.editor, r.domElement);
+    this.controls = new OrbitControls(this.editor, this.canvas);
     this.controls.maxPolarAngle = Math.PI * 0.49;
     this.controls.minDistance = 1;
     this.controls.maxDistance = 32;
@@ -100,7 +116,11 @@ export class Engine {
   fit() {
     const { clientWidth: w, clientHeight: h } = this.host;
     if (!w || !h || this.recording) return;
-    this.renderer.setSize(w, h);
+    if (this.renderer) this.renderer.setSize(w, h);
+    else {
+      this.canvas.width = w;
+      this.canvas.height = h;
+    }
     this.editor.aspect = w / h;
     this.editor.updateProjectionMatrix();
   }
@@ -259,6 +279,18 @@ export class Engine {
       const k = Math.tan((s.fov * Math.PI) / 360) * 3.5;
       cone.scale.set(0.53 * k, 0.53 * k, 0.53);
     }
+    if (!r) {
+      this.guides.visible = false;
+      if (output || this.view === "film") {
+        this.cpu!.render(this.world, this.film, output ?? this.canvas, !output);
+        return;
+      }
+      if (!this.builder) this.cpu!.render(this.world, this.film, this.preview);
+      this.guides.visible = true;
+      this.grid.visible = this.gridOn;
+      this.cpu!.render(this.world, this.editor, this.canvas);
+      return;
+    }
     if (this.lastShot !== s || this.lastTime !== u) {
       r.shadowMap.needsUpdate = true;
       this.lastShot = s;
@@ -361,7 +393,7 @@ export class Engine {
     this.world.traverse((o) => {
       if (o instanceof T.DirectionalLight) o.shadow.dispose();
     });
-    this.renderer.dispose();
-    this.renderer.domElement.remove();
+    this.renderer?.dispose();
+    this.canvas.remove();
   }
 }

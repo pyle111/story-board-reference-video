@@ -3,7 +3,7 @@ Dự án tạo các video/ ảnh làm story board hoặc tài liệu reference s
 
 ## Storyboard Studio trên trình duyệt
 
-Bản thử cho máy tính dùng React, TypeScript, Vite và Three.js. Cài Node.js 24 và dùng trình duyệt hỗ trợ WebGL 2. Dữ liệu được xử lý tại máy người dùng.
+Bản thử cho máy tính dùng React, TypeScript, Vite và Three.js. Cài Node.js 24 và dùng trình duyệt hiện đại. Nếu thiếu WebGL 2, ứng dụng tự chuyển sang Canvas 2D để dựng cảnh 3D bằng CPU. Chế độ này có thể chậm hơn, với bóng đổ trên sàn và ánh sáng đơn giản hơn. Dữ liệu được xử lý tại máy người dùng.
 
 ```sh
 npm ci
